@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>引力沙盘 · Gravity Sandbox</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<!-- WebGL2 画布：全屏铺满，所有画面都画在这里 -->
+<canvas id="gl"></canvas>
+
+<!-- 放置天体时的拖拽箭头预览（SVG 叠在画布上） -->
+<svg id="overlay" xmlns="http://www.w3.org/2000/svg">
+  <line id="arrow-line" x1="0" y1="0" x2="0" y2="0"/>
+  <circle id="arrow-start" cx="0" cy="0" r="6"/>
+  <polygon id="arrow-head" points=""/>
+</svg>
+
+<!-- 左上角状态栏 -->
+<div id="hud" class="ui">
+  <div id="hud-scene">双星系碰撞</div>
+  <div id="hud-stats">
+    <span>粒子 <b id="hud-n">0</b></span>
+    <span>总能量 <b id="hud-e">—</b><i id="hud-de"></i></span>
+    <span><b id="hud-fps">0</b> FPS</span>
+  </div>
+</div>
+<div id="sel-tag" class="ui hidden">已选中 #0 · Esc 取消</div>
+
+<!-- 右侧控制面板 -->
+<aside id="panel" class="ui">
+  <div id="panel-head">
+    <div>
+      <h1>引力沙盘</h1>
+      <p>Gravity Sandbox · WebGL2</p>
+    </div>
+    <button id="btn-collapse" title="收起 / 展开面板">›</button>
+  </div>
+  <div id="panel-body">
+    <section>
+      <div class="sec-title">预设场景</div>
+      <div id="presets"></div>
+    </section>
+
+    <section>
+      <div class="sec-title">参数</div>
+      <div class="slider-row">
+        <label>时间流速 <b id="v-time">1.00</b></label>
+        <input id="s-time" type="range" min="0.1" max="3" step="0.05" value="1">
+      </div>
+      <div class="slider-row">
+        <label>亮度 <b id="v-bright">1.60</b></label>
+        <input id="s-bright" type="range" min="0.4" max="2.4" step="0.05" value="1.6">
+      </div>
+      <div class="slider-row">
+        <label>粒子大小 <b id="v-size">1.00</b></label>
+        <input id="s-size" type="range" min="0.5" max="3" step="0.05" value="1">
+      </div>
+      <div class="slider-row">
+        <label>拖尾 <b id="v-trail">0.85</b></label>
+        <input id="s-trail" type="range" min="0" max="1" step="0.02" value="0.85">
+      </div>
+      <div class="slider-row">
+        <label>放置质量 <b id="v-mass">1.0</b></label>
+        <input id="s-mass" type="range" min="0.1" max="20" step="0.1" value="1">
+      </div>
+    </section>
+
+    <section>
+      <div class="sec-title">效果</div>
+      <div class="chips">
+        <button id="t-bloom" class="chip on">辉光</button>
+        <button id="t-lens" class="chip on">引力透镜</button>
+        <button id="t-disk" class="chip on">吸积盘</button>
+      </div>
+      <div class="chips">
+        <button id="t-integ" class="chip">积分器：蛙跳</button>
+      </div>
+      <div class="chips">
+        <button id="btn-pause" class="chip">暂停</button>
+        <button id="btn-reset" class="chip">重置</button>
+      </div>
+    </section>
+
+    <section>
+      <div class="sec-title">放置天体</div>
+      <div class="chips">
+        <button id="t-place" class="chip">放置模式（B）</button>
+      </div>
+      <div class="chips">
+        <button id="t-star" class="chip on">放置：天体</button>
+        <button id="t-bh" class="chip">放置：黑洞</button>
+      </div>
+      <p class="hint-small">打开"放置模式"或按住 <kbd>Shift</kbd> 后在画面拖拽：起点是落点，拖出的方向和长度是初速度；轻点则原地放置。天体质量由上面的"放置质量"滑块决定；黑洞质量固定 100，全场最多 1 个。</p>
+    </section>
+  </div>
+</aside>
+
+<!-- 底部操作提示 -->
+<div id="hint" class="ui">
+  左键拖拽 旋转 · 滚轮 缩放 · <kbd>Alt</kbd>+左键拖拽 平移 · <kbd>Shift</kbd>+拖拽 或 放置模式(<kbd>B</kbd>) 放置天体/黑洞 · 空格 暂停 · <kbd>H</kbd> 隐藏界面 · <kbd>?</kbd> 帮助
+</div>
+
+<!-- 悬停粒子时的小标签 -->
+<div id="tooltip"></div>
+
+<!-- 帮助弹窗（按 ? 打开） -->
+<div id="help" class="hidden">
+  <div id="help-card">
+    <h2>操作与说明</h2>
+    <table>
+      <tr><td>旋转视角</td><td>左键拖拽</td></tr>
+      <tr><td>缩放</td><td>滚轮</td></tr>
+      <tr><td>平移</td><td>Alt + 左键拖拽</td></tr>
+      <tr><td>复位视角</td><td>双击画面</td></tr>
+      <tr><td>发射天体</td><td>按住 Shift + 左键拖拽，或打开"放置模式"（B 键 / 面板按钮）后左键拖拽</td></tr>
+      <tr><td>放置黑洞</td><td>面板"放置：黑洞"后按上面方式放置（质量固定 100，全场最多 1 个，已有黑洞的潮汐场景不可用）</td></tr>
+      <tr><td>暂停 / 继续</td><td>空格</td></tr>
+      <tr><td>重置当前场景</td><td>R</td></tr>
+      <tr><td>切换预设</td><td>数字键 1 – 5 或右侧卡片</td></tr>
+      <tr><td>积分器对比</td><td>E 键 / 面板按钮：蛙跳（稳定）↔ 显式欧拉（能量漂移演示）</td></tr>
+      <tr><td>隐藏 / 显示界面</td><td>H（录视频用）</td></tr>
+      <tr><td>打开 / 关闭本帮助</td><td>?</td></tr>
+      <tr><td>取消选中天体</td><td>Esc</td></tr>
+    </table>
+    <p class="help-tech">
+      技术：WebGL2 GPGPU 做 O(N²) 引力 + 蛙跳积分 + 软化；渲染为 HDR 浮点缓冲 + 点精灵 + 世界空间拖尾 +
+      多级 Bloom + ACES 色调映射；黑洞为屏幕空间引力透镜近似 + 吸积盘。
+    </p>
+    <button id="btn-help-close">关闭</button>
+  </div>
+</div>
+
+<!-- 出错时显示的错误信息 -->
+<div id="error" class="hidden"></div>
+
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
